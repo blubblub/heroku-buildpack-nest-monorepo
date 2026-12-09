@@ -18,6 +18,15 @@ if [ ! -f "${ENV_DIR}/NEST_APP" ]; then
 fi
 
 NEST_APP="$(cat "${ENV_DIR}/NEST_APP")"
+
+# NEST_APP is written into npm scripts. The Node.js buildpack runs those with
+# sh -c, so a metacharacter here is a command injection. App names are a
+# single directory under apps/.
+if ! [[ "${NEST_APP}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+    echo "NEST_APP must be one app directory name (letters, numbers, '.', '_' or '-'). Aborting." | indent
+    exit 1
+fi
+
 NEST_APP_DIR="apps/${NEST_APP}"
 
 if [ ! -d "${BUILD_DIR}/${NEST_APP_DIR}" ]; then
@@ -30,26 +39,25 @@ if [ ! -f "${BUILD_DIR}/package.json" ]; then
     exit 1
 fi
 
-declare -a SCRIPTS=(
-  ".scripts.build = \"nest build $NEST_APP\""
-  ".scripts.start = \"nest start $NEST_APP\""
-  ".scripts.\"start:prod\" = \"node dist/apps/$NEST_APP/main\""
-)
-
 echo 'Patching package.json...'
 
-for ((i = 0; i < ${#SCRIPTS[@]}; i++))
-do
-  SCRIPT="${SCRIPTS[$i]}"
-  echo "Patch jq command: '$SCRIPT'" | indent
-  CMD="jq '$SCRIPT' ${BUILD_DIR}/package.json > ${BUILD_DIR}/tmp.$$.json && mv ${BUILD_DIR}/tmp.$$.json ${BUILD_DIR}/package.json"
-  #echo $CMD
-  eval "$CMD"
-done
+# Pass the app name as data. Do not interpolate it into a shell command.
+tmp="${BUILD_DIR}/tmp.$$.json"
+if ! jq \
+  --arg app "${NEST_APP}" \
+  '.scripts.build = "nest build \($app)"
+   | .scripts.start = "nest start \($app)"
+   | .scripts["start:prod"] = "node dist/apps/\($app)/main"' \
+  "${BUILD_DIR}/package.json" > "${tmp}"; then
+    rm -f "${tmp}"
+    echo "Failed to patch package.json" | indent
+    exit 1
+fi
+mv "${tmp}" "${BUILD_DIR}/package.json"
 
-echo "Updated build, start and start:prod scripts in package.json with: $NEST_APP"
+echo "Updated build, start and start:prod scripts in package.json with: ${NEST_APP}"
 
-cat ${BUILD_DIR}/package.json
+cat "${BUILD_DIR}/package.json"
 
 echo "Set up ${NEST_APP} to be started from package.json" | indent
 

@@ -14,8 +14,16 @@ on:
     - cron: "0 6 * * 1"   # Mondays 06:00 UTC, so an untouched repo still gets scanned
   workflow_dispatch:
 
+# Default GITHUB_TOKEN permissions are the ceiling for a called reusable
+# workflow, and the called workflow can only lower them. The scan checks
+# out this repo and nothing else.
+permissions:
+  contents: read
+
 jobs:
   scan:
+    permissions:
+      contents: read
     uses: blubblub/security-scan/.github/workflows/scan.yml@ci-v1
     with:
       url: ""
